@@ -70,10 +70,11 @@ data class Metrics(val width: Float, val height: Float) {
     val tileLine get() = share(21f, 11f)
     val tileWords get() = (tile * 2.5f + tileLine * 1.3f + 2f)
     val headingGap get() = max(10f, gap / 2f)
+    /** Where the first row starts: low, so the banner fills the screen with its words and Play near the bottom, and
+     *  only the first row's heading and the top of its pictures show under them (a hint there's more below). */
     fun rowsTop(stills: Boolean): Float {
         val picture = if (stills) still * 9f / 16f else poster * 1.5f
-        val row = heading * 1.25f + headingGap + picture + 8f + tileWords
-        return max(height * 0.4f, height - row - 14f)
+        return max(height * 0.62f, height - (heading * 1.25f + headingGap + picture * 0.32f))
     }
 }
 
