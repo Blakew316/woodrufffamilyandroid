@@ -18,7 +18,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -56,7 +69,7 @@ object Look {
 }
 
 /** The page's sizes, as Woodruff's (WatchMetrics): the Apple TV's, as this screen's share of them. */
-data class Metrics(val width: Float, val height: Float) {
+data class Metrics(val width: Float, val height: Float, val foot: Float = 0f) {
     private fun share(tv: Float, least: Float) = min(tv, max(least, (width * tv / 1920f).roundToInt().toFloat()))
     val poster get() = share(250f, 112f)
     val still get() = share(400f, 220f)
@@ -74,7 +87,7 @@ data class Metrics(val width: Float, val height: Float) {
      *  only the first row's heading and the top of its pictures show under them (a hint there's more below). */
     fun rowsTop(stills: Boolean): Float {
         val picture = if (stills) still * 9f / 16f else poster * 1.5f
-        return max(height * 0.62f, height - (heading * 1.25f + headingGap + picture * 0.32f))
+        return max(height * 0.66f, height - foot - (heading * 1.25f + headingGap + picture * 0.2f))
     }
 }
 
@@ -88,6 +101,8 @@ fun WatchScreen(update: String?) {
     val lib by Library.state.collectAsStateWithLifecycle()
     var section by remember { mutableStateOf(c.getSharedPreferences("ui", 0).getString("section", "movies") ?: "movies") }
     var opened by remember { mutableStateOf<Title?>(null) }
+    var query by remember { mutableStateOf("") }
+    BackHandler(enabled = query.isNotEmpty()) { query = "" }
     var progressTick by remember { mutableIntStateOf(0) }
     // Continue Watching follows the player: read again when the page comes back.
     LaunchedEffect(Unit) { while (true) { delay(4000); progressTick++ } }
@@ -113,8 +128,11 @@ fun WatchScreen(update: String?) {
     val rows = remember(titles, going) { Rows.rows(titles, going.map { it.first.id }.toSet()) }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        val m = Metrics(maxWidth.value, maxHeight.value)
-        if (titles.isEmpty()) {
+        val foot = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp().value }
+        val m = Metrics(maxWidth.value, maxHeight.value, foot)
+        if (query.isNotBlank()) {
+            SearchResults(query, lib, m) { opened = it }
+        } else if (titles.isEmpty()) {
             Empty(lib)
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
@@ -142,14 +160,64 @@ fun WatchScreen(update: String?) {
                 c.getSharedPreferences("ui", 0).edit().putString("section", it).apply()
             }
         }
-        if (update != null) {
-            Text("Update", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = m.side.d).clip(CircleShape)
-                    .background(Color.White).clickable { c.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(update))) }
-                    .padding(horizontal = 18.dp, vertical = 9.dp))
+        // Top right: Update (when there's a newer build), and the search.
+        Row(Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = (m.side * 0.6f).d),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (update != null) {
+                Text("Update", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                    modifier = Modifier.clip(CircleShape).background(Color.White)
+                        .clickable { c.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(update))) }
+                        .padding(horizontal = 18.dp, vertical = 11.dp))
+            }
+            SearchField(query) { query = it }
         }
     }
     opened?.let { t -> TitleSheet(t, onClose = { opened = null }) }
+}
+
+/** The search box, in a pill like the switch: a magnifier, the words, a clear button. */
+@Composable
+private fun SearchField(query: String, change: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    Row(Modifier.width(300.dp).height(48.dp).clip(CircleShape).background(Color(0x99151A22))
+        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Search, null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) Text("Search movies and shows", color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp)
+            BasicTextField(query, change, singleLine = true, cursorBrush = SolidColor(Look.ice),
+                textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                modifier = Modifier.fillMaxWidth())
+        }
+        if (query.isNotEmpty()) {
+            Icon(Icons.Filled.Close, "Clear", tint = Color.White.copy(alpha = 0.7f),
+                modifier = Modifier.size(22.dp).clip(CircleShape).clickable { change(""); focus.clearFocus() })
+        }
+    }
+}
+
+/** What the search found: movies and shows whose name has the words typed, A–Z. */
+@Composable
+private fun SearchResults(query: String, lib: LibraryState, m: Metrics, open: (Title) -> Unit) {
+    val words = query.trim().split(Regex("\\s+"))
+    val found = remember(query, lib) {
+        (lib.movies + lib.shows).filter { t -> words.all { t.title.contains(it, ignoreCase = true) } }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+    }
+    if (found.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("Nothing called “$query”", color = Color.White.copy(alpha = 0.6f), fontSize = 20.sp)
+        }
+        return
+    }
+    LazyVerticalGrid(GridCells.Adaptive(m.poster.d), Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = m.side.d, end = m.side.d, top = 96.dp, bottom = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(m.gap.d), verticalArrangement = Arrangement.spacedBy(m.gap.d)) {
+        gridItems(found, key = { it.id }) { t -> Poster(t, m) { open(t) } }
+    }
 }
 
 @Composable
@@ -205,7 +273,7 @@ private fun Billboard(titles: List<Title>, m: Metrics, rowsTop: Float, onOpen: (
             0.5f to Color.Transparent, 0.85f to Color.Black.copy(alpha = 0.8f), 1f to Color.Black)))
         AnimatedContent(t, transitionSpec = { fadeIn(tween(700)) togetherWith fadeOut(tween(500)) }, label = "words",
             modifier = Modifier.align(Alignment.TopStart).padding(start = m.side.d, end = m.side.d)
-                .offset(y = (rowsTop - m.heading - 24f - (m.name * 1.2f + m.line * 1.6f + m.story * 4.2f + 56f + 34f)).d)
+                .offset(y = (rowsTop - m.heading - 10f - (m.name * 1.2f + m.line * 1.6f + m.story * 4.2f + 56f + 34f)).d)
                 .widthIn(max = (m.width * 0.5f).d)) { shown ->
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(shown.title, color = Color.White, fontSize = m.name.s, fontWeight = FontWeight.Black, maxLines = 2,
@@ -214,12 +282,12 @@ private fun Billboard(titles: List<Title>, m: Metrics, rowsTop: Float, onOpen: (
                 shown.overview?.let { Text(it, color = Color.White.copy(alpha = 0.85f), fontSize = m.story.s, maxLines = 3, overflow = TextOverflow.Ellipsis) }
             }
         }
-        Row(Modifier.align(Alignment.TopStart).padding(start = m.side.d).offset(y = (rowsTop - m.heading - 24f - 56f).d),
+        Row(Modifier.align(Alignment.TopStart).padding(start = m.side.d).offset(y = (rowsTop - m.heading - 10f - 56f).d),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Pill("Play", main = true, icon = true) { onPlay(t) }
             Pill("Details", main = false) { onOpen(t) }
         }
-        Row(Modifier.align(Alignment.TopEnd).padding(end = m.side.d).offset(y = (rowsTop - m.heading - 24f - 34f).d),
+        Row(Modifier.align(Alignment.TopEnd).padding(end = m.side.d).offset(y = (rowsTop - m.heading - 10f - 34f).d),
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             titles.indices.forEach { i ->
                 Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i == page) 1f else 0.4f)))
@@ -278,8 +346,15 @@ private fun PosterRow(name: String, titles: List<Title>, m: Metrics, open: (Titl
     Column {
         Heading(name, m)
         LazyRow(contentPadding = PaddingValues(horizontal = m.side.d), horizontalArrangement = Arrangement.spacedBy(m.gap.d)) {
-            items(titles, key = { it.id }) { t ->
-                Column(Modifier.width(m.poster.d).clickable { open(t) }) {
+            items(titles, key = { it.id }) { t -> Poster(t, m, Modifier.width(m.poster.d)) { open(t) } }
+        }
+    }
+}
+
+@Composable
+private fun Poster(t: Title, m: Metrics, modifier: Modifier = Modifier, open: () -> Unit) {
+    val c = LocalContext.current
+                Column(modifier.clickable { open() }) {
                     Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(Look.tile)) {
                         if (t.poster == null) {
                             Text(t.title, color = Color.White.copy(alpha = 0.6f), fontSize = m.tileLine.s, fontWeight = FontWeight.Bold,
@@ -293,9 +368,6 @@ private fun PosterRow(name: String, titles: List<Title>, m: Metrics, open: (Titl
                         lineHeight = (m.tile * 1.2f).s, overflow = TextOverflow.Ellipsis)
                     t.year?.let { Text(it.toString(), color = Color.White.copy(alpha = 0.6f), fontSize = m.tileLine.s) }
                 }
-            }
-        }
-    }
 }
 
 @Composable
