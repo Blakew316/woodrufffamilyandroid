@@ -41,6 +41,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -95,6 +100,7 @@ private val Float.d: Dp get() = this.dp
 private val Float.s: TextUnit get() = this.sp
 
 /** Watch: the banner, Continue Watching, then Recently Added, Top Rated and the genres, Movies or TV Shows. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WatchScreen(update: String?) {
     val c = LocalContext.current
@@ -127,7 +133,16 @@ fun WatchScreen(update: String?) {
     }
     val rows = remember(titles, going) { Rows.rows(titles, going.map { it.first.id }.toSet()) }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    // Out of the search box: a touch anywhere else on the page, or the keyboard put away (back, or swiped down).
+    val focus = LocalFocusManager.current
+    val keyboardUp = WindowInsets.isImeVisible
+    LaunchedEffect(keyboardUp) { if (!keyboardUp) focus.clearFocus() }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(pass = PointerEventPass.Initial)
+            focus.clearFocus()
+        }
+    }) {
         val foot = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp().value }
         val m = Metrics(maxWidth.value, maxHeight.value, foot)
         if (query.isNotBlank()) {
