@@ -271,23 +271,26 @@ private fun Billboard(titles: List<Title>, m: Metrics, rowsTop: Float, onOpen: (
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.75f), 0.55f to Color.Transparent)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.2f to Color.Transparent,
             0.5f to Color.Transparent, 0.85f to Color.Black.copy(alpha = 0.8f), 1f to Color.Black)))
-        AnimatedContent(t, transitionSpec = { fadeIn(tween(700)) togetherWith fadeOut(tween(500)) }, label = "words",
-            modifier = Modifier.align(Alignment.TopStart).padding(start = m.side.d, end = m.side.d)
-                .offset(y = (rowsTop - m.heading - 10f - (m.name * 1.2f + m.line * 1.6f + m.story * 4.2f + 56f + 34f)).d)
-                .widthIn(max = (m.width * 0.5f).d)) { shown ->
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(shown.title, color = Color.White, fontSize = m.name.s, fontWeight = FontWeight.Black, maxLines = 2,
-                    lineHeight = (m.name * 1.05f).s, overflow = TextOverflow.Ellipsis)
-                Text(about(shown), color = Color.White.copy(alpha = 0.85f), fontSize = m.line.s, fontWeight = FontWeight.SemiBold)
-                shown.overview?.let { Text(it, color = Color.White.copy(alpha = 0.85f), fontSize = m.story.s, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+        // The words and the buttons in one stack, held by its foot just above the first row: a name on two lines
+        // pushes the words up, never down over Play and Details.
+        val foot = (m.height - rowsTop + m.heading * 0.35f + 10f).d
+        Column(Modifier.align(Alignment.BottomStart).padding(start = m.side.d, end = m.side.d, bottom = foot)
+            .widthIn(max = (m.width * 0.52f).d)) {
+            AnimatedContent(t, transitionSpec = { fadeIn(tween(700)) togetherWith fadeOut(tween(500)) }, label = "words") { shown ->
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(shown.title, color = Color.White, fontSize = m.name.s, fontWeight = FontWeight.Black, maxLines = 2,
+                        lineHeight = (m.name * 1.05f).s, overflow = TextOverflow.Ellipsis)
+                    Text(about(shown), color = Color.White.copy(alpha = 0.85f), fontSize = m.line.s, fontWeight = FontWeight.SemiBold)
+                    shown.overview?.let { Text(it, color = Color.White.copy(alpha = 0.85f), fontSize = m.story.s, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Pill("Play", main = true, icon = true) { onPlay(t) }
+                Pill("Details", main = false) { onOpen(t) }
             }
         }
-        Row(Modifier.align(Alignment.TopStart).padding(start = m.side.d).offset(y = (rowsTop - m.heading - 10f - 56f).d),
-            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pill("Play", main = true, icon = true) { onPlay(t) }
-            Pill("Details", main = false) { onOpen(t) }
-        }
-        Row(Modifier.align(Alignment.TopEnd).padding(end = m.side.d).offset(y = (rowsTop - m.heading - 10f - 34f).d),
+        Row(Modifier.align(Alignment.BottomEnd).padding(end = m.side.d, bottom = foot + 22.dp),
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             titles.indices.forEach { i ->
                 Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i == page) 1f else 0.4f)))
