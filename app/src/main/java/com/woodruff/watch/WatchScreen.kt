@@ -98,7 +98,17 @@ fun WatchScreen(update: String?) {
             if (t.kind != (if (section == "movies") "movie" else "show")) null else Triple(t, file, spot)
         }
     }
-    val featured = remember(titles, section) { Rows.featured(titles, section) }
+    // The banner's titles, picked once and kept while the app's open (as the posters come in, the library is drawn
+    // again and again: picking each time made the banner jump about). Picked again only while there aren't five with
+    // a picture yet, or when one of them has gone.
+    val kept = remember { mutableStateMapOf<String, List<String>>() }
+    val featured = remember(titles, section) {
+        val byId = titles.associateBy { it.id }
+        val ids = kept[section]
+        val still = ids?.mapNotNull { byId[it] }?.filter { it.backdrop != null }
+        if (still != null && still.size == ids.size && still.size >= 5) still
+        else Rows.featured(titles, section).also { kept[section] = it.map { t -> t.id } }
+    }
     val rows = remember(titles, going) { Rows.rows(titles, going.map { it.first.id }.toSet()) }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
@@ -170,14 +180,15 @@ private fun Switcher(section: String, pick: (String) -> Unit) {
 @Composable
 private fun Billboard(titles: List<Title>, m: Metrics, rowsTop: Float, onOpen: (Title) -> Unit, onPlay: (Title) -> Unit) {
     if (titles.isEmpty()) return
-    var page by remember(titles) { mutableIntStateOf(0) }
-    LaunchedEffect(page, titles) {
+    val ids = titles.map { it.id }
+    var page by remember(ids) { mutableIntStateOf(0) }
+    LaunchedEffect(page, ids) {
         delay(12_000)
         if (titles.size > 1) page = (page + 1) % titles.size
     }
     val t = titles[page.coerceIn(0, titles.size - 1)]
     Box(Modifier.fillMaxWidth().height(m.height.d)
-        .pointerInput(titles) {
+        .pointerInput(ids) {
             var dx = 0f
             detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = {
                 if (titles.size > 1 && kotlin.math.abs(dx) > 60) page = (page + (if (dx < 0) 1 else titles.size - 1)) % titles.size
