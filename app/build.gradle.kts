@@ -72,4 +72,7 @@ dependencies {
     implementation(libs.media3.ffmpeg.decoder)
     implementation(libs.coil.compose)
     implementation(libs.kotlinx.coroutines.android)
+    // What the app asks of Google Drive is counted by its tests (DrivePiecesTest), which hold every release.
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
 }

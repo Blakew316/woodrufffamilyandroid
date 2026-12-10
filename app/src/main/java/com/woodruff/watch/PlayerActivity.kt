@@ -1,7 +1,9 @@
 package com.woodruff.watch
 
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -19,17 +21,24 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /**
- * A film or episode, the whole screen, straight from Google Drive (Media3, with FFmpeg's decoders for DTS and TrueHD
- * sound). Where it got to is kept every ten seconds and as it closes. Google's sign-in lasts an hour: when the player
- * is turned away part-way, it's opened again with a new one, at the same place.
+ * A film or episode, the whole screen, from Google Drive (Media3, with FFmpeg's decoders for DTS and TrueHD sound).
+ * Where it got to is kept every ten seconds and as it closes.
+ *
+ * Google is asked for the film in pieces that each name their end ([boundedDrive]), each with the sign-in of the
+ * moment ([signedDrive]): never "from here to the end of the file", which uses up the family's daily allowance for
+ * every device, and never with the sign-in the film opened with, which runs out within the hour. When Google says
+ * that allowance is used up, the film says so and closes: asking again only uses more of it.
  */
 @UnstableApi
 class PlayerActivity : ComponentActivity() {
     private var player: ExoPlayer? = null
     private var ticker: Job? = null
     private var reopens = 0
+    /** What this film has asked of Google, for the tablet's log as it closes. */
+    private val asked = DriveTally()
     private lateinit var file: String
     private lateinit var label: String
     private lateinit var titleID: String
@@ -57,18 +66,21 @@ class PlayerActivity : ComponentActivity() {
 
     private fun open(view: PlayerView, at: Double) {
         lifecycleScope.launch {
-            val token = Google.token(this@PlayerActivity) ?: return@launch finish()
+            Google.token(this@PlayerActivity) ?: return@launch finish() // signed out: nothing to play with
             val http = DefaultHttpDataSource.Factory()
-                .setDefaultRequestProperties(mapOf("Authorization" to "Bearer $token"))
                 .setConnectTimeoutMs(20_000).setReadTimeoutMs(30_000)
                 .setAllowCrossProtocolRedirects(true)
+            // Each piece is asked for on the player's own loading thread, never the main one: waiting there for a
+            // renewed sign-in holds up nothing on screen.
+            val app = applicationContext
+            val drive = boundedDrive(signedDrive(http) { runBlocking { Google.token(app) } }, tally = asked)
             // FFmpeg's decoders first for the sound the tablet can't decode itself (DTS, TrueHD, AC-3 on some).
             val renderers = DefaultRenderersFactory(this@PlayerActivity)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
                 .setEnableDecoderFallback(true)
             player?.release()
             val p = ExoPlayer.Builder(this@PlayerActivity, renderers)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
+                .setMediaSourceFactory(DefaultMediaSourceFactory(drive)).build()
             player = p
             view.player = p
             p.setMediaItem(MediaItem.fromUri(Drive.mediaUrl(file)), (at * 1000).toLong())
@@ -78,7 +90,15 @@ class PlayerActivity : ComponentActivity() {
                     if (state == Player.STATE_READY) reopens = 0
                 }
                 override fun onPlayerError(error: PlaybackException) {
-                    // The hour's sign-in ran out, or the connection dropped: opened again where it was, a few times.
+                    // Google's daily allowance is used up: said, and left alone (each new try asks for more of it).
+                    val refusal = driveRefusal(error)
+                    if (refusal != null && isDailyLimit(refusal.first, refusal.second)) {
+                        Log.w("Drive", "$label: Google refused (${refusal.first} ${refusal.second}); it had ${asked.line()}")
+                        Toast.makeText(this@PlayerActivity, DAILY_LIMIT, Toast.LENGTH_LONG).show()
+                        keep()
+                        return finish()
+                    }
+                    // Google turned the sign-in away, or the connection dropped: opened again where it was, a few times.
                     val here = p.currentPosition / 1000.0
                     if (reopens < 4) {
                         reopens++
@@ -113,6 +133,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (asked.requests > 0) Log.i("Drive", "$label: ${asked.line()}")
         ticker?.cancel()
         player?.release()
         player = null
