@@ -1,5 +1,5 @@
-# Builds Woodruff Watch for Android tablets on each push to main and publishes it as the release "build-N" (the newest
-# is the install link: releases/latest/download/WoodruffWatch.apk). The keys come from the repository's secrets
+# Tests and builds Woodruff Watch for Android tablets on each push to main and publishes it as the release "build-N"
+# (the newest is the install link: releases/latest/download/WoodruffWatch.apk). The keys come from the repository's secrets
 # (put there from the Mac Studio's keys file), never from the code.
 name: Build
 
@@ -30,6 +30,10 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+      # What the app asks of Google Drive, counted against a stand-in (DrivePiecesTest). A failure stops here: nothing
+      # is built or published.
+      - name: Tests
+        run: ./gradlew --no-daemon testDebugUnitTest
       - name: Build
         env:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
